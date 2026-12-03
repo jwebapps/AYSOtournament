@@ -9,7 +9,7 @@ const CELEBRATIONS=[
 ];
 const CELEBRATED_KEY='toast-player-celebrated-v1';
 const CHAMPIONSHIP_ROW=78;
-const CHAMPIONSHIP_CELEBRATION={src:'assets/toast-champions.gif', label:'Championship celebration'};
+const CHAMPIONSHIP_CELEBRATION={src:'assets/toast-champions-fixed.gif', label:'Championship celebration'};
 const TEAM_META={
 'R64-12B-02':{region:'64',name:'Boender',colors:['#c62828','#1565c0']},
 'R35-12B1':{region:'35',name:'Garlow',colors:['#c62828','#b71c1c']},
