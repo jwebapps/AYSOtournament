@@ -48,4 +48,29 @@ function closeCelebration(){const overlay=document.getElementById('celebrationOv
 function expectedEnd(r){const m=String(data[r-1]?.[2]||'').match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);if(!m)return Infinity;const hour=Number(m[1])%12+(m[3].toUpperCase()==='PM'?12:0);return Date.parse(`2026-12-${r>=66?'06':'05'}T${String(hour).padStart(2,'0')}:${m[2]}:00-08:00`)+40*60000;}
 let timer=null,busy=false,request=0;
 function scheduleNext(retry=false){clearTimeout(timer);const pending=gameRows.filter(r=>!scored(r)),now=Date.now(),due=pending.filter(r=>expectedEnd(r)<=now),status=document.getElementById('status');const prefix=last?'Last successful update: '+last.toLocaleTimeString()+' · ':'';if(!pending.length){status.textContent=prefix+'All scores received. Automatic checks stopped.';return;}if(due.length){if(!retry&&!busy){refresh();return;}timer=setTimeout(()=>refresh(),120000);if(!retry)status.textContent=prefix+'Waiting for '+due.length+' score(s). Next check in 2 minutes.';return;}const next=Math.min(...pending.map(expectedEnd));if(!Number.isFinite(next)){status.textContent=prefix+'No valid upcoming game time; use manual refresh.';return;}status.textContent=prefix+'Automatic checks paused · Next check '+new Date(next).toLocaleString('en-US',{timeZone:'America/Los_Angeles',weekday:'short',hour:'numeric',minute:'2-digit'})+' PT';timer=setTimeout(()=>scheduleNext(),Math.max(0,Math.min(next-now,2147483647)));}
-function refresh(){if(busy)return;clearTimeout(timer);busy=true;const n=++request,cb='sheetResponse'+n,script=document.createElement('script');let done=false;const status=document.getElementById('status');function fail(){if(done)return;done=true;script.remove();delete window[cb];status.textContent='Live source unavailable. '+(last?'Last successful update: '+last.toLocaleTimeString():'Showing verified initial schedule (Nov 30).')+' Public/viewer access to the Google Sheet may be required.';busy=false;const pending=gameRows.some(r=>!scored(r)&&expectedEnd(r)<=Date.now());if(pending)timer=setTimeout(refresh,120000);else {const message=status.textContent;scheduleNext();status.textContent=message+' · Automatic checks follow the game schedule.';}}window[cb]=res=>{if(done)return;if(res.status!=='ok'||!res.table?.rows){fail();return}const rows=res.table.rows.map(r=>Array.from({length:18},(_,i)=>r.c?.[i]?.f??r.c?.[i]?.v??''));if(!String(rows[3]?.[2]).includes('Gaderlund')||Number(rows[77]?.[0])!==356){fail();return}const wins=detectNewToastWins(data,rows);done=true;script.remove();delete window[cb];data=rows;last=new Date();busy=false;render();wins.forEach(queueCelebrationForRow);scheduleNext(true)};script.onerror=fail;script.src=`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?gid=${gid}&range=A1:R84&headers=0&tqx=out:json;responseHandler:${cb}&_=${Date.now()}`;document.head.append(script);setTimeout(fail,12000)}render();scheduleNext();window.addEventListener('resize',lines);document.getElementById('celebrationClose')?.addEventListener('click',closeCelebration);document.getElementById('celebrationOverlay')?.addEventListener('click',e=>{if(e.target.id==='celebrationOverlay'||e.target.classList?.contains('celebration-backdrop'))closeCelebration()});
+// Google Visualization may omit blank spreadsheet rows. Map stable IDs into the existing layout.
+function normalizeSheetRows(source, previous){
+  const incoming=new Map();
+  for(const entry of source){
+    const cells=entry.c||[];
+    const key=String(cells[0]?.v??cells[0]?.f??'').trim();
+    if(!/^(?:[A-D][1-3]|3\d{2})$/.test(key))continue;
+    if(incoming.has(key))throw new Error('Duplicate tournament ID: '+key);
+    incoming.set(key,Array.from({length:18},(_,i)=>cells[i]?.f??cells[i]?.v??''));
+  }
+  const required=[...gameRows,...gr.flatMap(r=>[r,r+1,r+2])];
+  for(const r of required){const key=String(previous[r-1][0]).trim();if(!incoming.has(key))throw new Error('Missing tournament ID: '+key);}
+  return previous.map((old,index)=>{
+    const key=String(old[0]).trim(),fresh=incoming.get(key);
+    if(!fresh)return old.slice();
+    const result=old.map((v,i)=>fresh[i]===''?v:fresh[i]);
+    result[0]=old[0];
+    if(gameRows.includes(index+1)){
+      // Blank scores are authoritative; preserve zero as a valid score.
+      result[9]=fresh[9];result[16]=fresh[16];
+      if(!/\d{1,2}:\d{2}\s*(AM|PM)/i.test(String(result[2])))result[2]=old[2];
+    }
+    return result;
+  });
+}
+function refresh(){if(busy)return;clearTimeout(timer);busy=true;const n=++request,cb='sheetResponse'+n,script=document.createElement('script');let done=false;const status=document.getElementById('status');function fail(){if(done)return;done=true;script.remove();delete window[cb];status.textContent='Live source unavailable. '+(last?'Last successful update: '+last.toLocaleTimeString():'Showing verified initial schedule (Nov 30).')+' Public/viewer access to the Google Sheet may be required.';busy=false;const pending=gameRows.some(r=>!scored(r)&&expectedEnd(r)<=Date.now());if(pending)timer=setTimeout(refresh,120000);else {const message=status.textContent;scheduleNext();status.textContent=message+' · Automatic checks follow the game schedule.';}}window[cb]=res=>{if(done)return;if(res.status!=='ok'||!res.table?.rows){fail();return}let rows;try{rows=normalizeSheetRows(res.table.rows,data)}catch(e){console.error('Tournament data validation:',e);fail();return;}const wins=detectNewToastWins(data,rows);done=true;script.remove();delete window[cb];data=rows;last=new Date();busy=false;render();wins.forEach(queueCelebrationForRow);scheduleNext(true)};script.onerror=fail;script.src=`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?gid=${gid}&range=A1:R84&headers=0&tqx=out:json;responseHandler:${cb}&_=${Date.now()}`;document.head.append(script);setTimeout(fail,12000)}render();refresh();window.addEventListener('resize',lines);document.getElementById('celebrationClose')?.addEventListener('click',closeCelebration);document.getElementById('celebrationOverlay')?.addEventListener('click',e=>{if(e.target.id==='celebrationOverlay'||e.target.classList?.contains('celebration-backdrop'))closeCelebration()});
